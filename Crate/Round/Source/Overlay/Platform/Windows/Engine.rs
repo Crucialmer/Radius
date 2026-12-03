@@ -2307,4 +2307,138 @@ mod tests {
 			Core.D3dCtx.Unmap(&Stage, 0);
 		}
 	}
+
+	#[test]
+	fn MaxWorkCornerCutoutNeverBleedsIntoTaskbar() {
+		use windows::Win32::Graphics::{
+			Direct3D11::{
+				D3D11_BIND_RENDER_TARGET,
+				D3D11_CPU_ACCESS_READ,
+				D3D11_MAP_READ,
+				D3D11_MAPPED_SUBRESOURCE,
+				D3D11_TEXTURE2D_DESC,
+				D3D11_USAGE_DEFAULT,
+				D3D11_USAGE_STAGING,
+				ID3D11Texture2D,
+			},
+			Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC},
+		};
+
+		let Core = GpuCore::New().expect("D3D11 device creation");
+		let Pipeline = ShaderPipeline::New(&Core.D3dDevice).expect("LiquidGlass.hlsl compile");
+
+		let W = 128_u32;
+		let H = 96_u32;
+
+		let TexDesc = D3D11_TEXTURE2D_DESC {
+			Width:W,
+			Height:H,
+			MipLevels:1,
+			ArraySize:1,
+			Format:DXGI_FORMAT_B8G8R8A8_UNORM,
+			SampleDesc:DXGI_SAMPLE_DESC { Count:1, Quality:0 },
+			Usage:D3D11_USAGE_DEFAULT,
+			BindFlags:D3D11_BIND_RENDER_TARGET.0 as u32,
+			CPUAccessFlags:0,
+			MiscFlags:0,
+		};
+
+		let mut Tex:Option<ID3D11Texture2D> = None;
+		unsafe {
+			Core.D3dDevice.CreateTexture2D(&TexDesc, None, Some(&mut Tex)).unwrap();
+		}
+		let Tex = Tex.unwrap();
+
+		let mut Rtv = None;
+		unsafe {
+			Core.D3dDevice.CreateRenderTargetView(&Tex, None, Some(&mut Rtv)).unwrap();
+		}
+		let Rtv = Rtv.unwrap();
+
+		let Key = MonitorVisualKey {
+			WidthPx:W as i32,
+			HeightPx:H as i32,
+			ScaleMilli:1500,
+			RadiusDp:15,
+			LightInk:false,
+			ScreenVisible:true,
+			MaximizeCorners:true,
+			Work:WorkInsetState { Maximized:true, LeftPx:0, RightPx:0, BottomPx:48 },
+			Rim:TaskbarRimState {
+				Visible:true,
+				Edge:"bottom",
+				LeftPx:0,
+				TopPx:48,
+				WidthPx:W as i32,
+				HeightPx:48,
+				RadiusPx:12,
+				ScaleMilli:1500,
+			},
+			DarkTheme:false,
+		};
+
+		let mut Springs = MonitorSprings::default();
+		Springs.ApplyKey(&Key, true);
+		let Uniforms = Springs.BuildUniforms();
+
+		Pipeline.RenderToRtv(&Core.D3dCtx, &Rtv, W as f32, H as f32, &Uniforms).unwrap();
+
+		let StageDesc = D3D11_TEXTURE2D_DESC {
+			Usage:D3D11_USAGE_STAGING,
+			BindFlags:0,
+			CPUAccessFlags:D3D11_CPU_ACCESS_READ.0 as u32,
+			..TexDesc
+		};
+
+		let mut Stage:Option<ID3D11Texture2D> = None;
+		unsafe {
+			Core.D3dDevice.CreateTexture2D(&StageDesc, None, Some(&mut Stage)).unwrap();
+		}
+		let Stage = Stage.unwrap();
+
+		let Pixel = |X:usize, Y:usize, Ptr:*const u8, Pitch:usize| -> [u8; 4] {
+			unsafe {
+				let Row = Ptr.add(Y * Pitch);
+				let P = Row.add(X * 4);
+				[*P.add(0), *P.add(1), *P.add(2), *P.add(3)]
+			}
+		};
+
+		unsafe {
+			Core.D3dCtx.CopyResource(&Stage, &Tex);
+			let mut Mapped = D3D11_MAPPED_SUBRESOURCE::default();
+			Core.D3dCtx.Map(&Stage, 0, D3D11_MAP_READ, 0, Some(&mut Mapped)).unwrap();
+
+			let Ptr = Mapped.pData as *const u8;
+			let Pitch = Mapped.RowPitch as usize;
+
+			assert_eq!(
+				Pixel(0, 47, Ptr, Pitch)[3],
+				255,
+				"maximized bottom-left corner cutout must render above WorkBottomY"
+			);
+
+			let EdgeSample = Pixel(20, 48, Ptr, Pitch);
+			let CenterSample = Pixel(64, 48, Ptr, Pitch);
+			let Diff = (EdgeSample[0] as i32 - CenterSample[0] as i32)
+				.abs()
+				.max((EdgeSample[1] as i32 - CenterSample[1] as i32).abs())
+				.max((EdgeSample[2] as i32 - CenterSample[2] as i32).abs())
+				.max((EdgeSample[3] as i32 - CenterSample[3] as i32).abs());
+			assert!(
+				EdgeSample[3] < 80 && Diff <= 2,
+				"taskbar top edge near corner must not be darkened by MaxWork bleed: edge={EdgeSample:?}, \
+				 center={CenterSample:?}"
+			);
+
+			assert_eq!(Pixel(20, 49, Ptr, Pitch)[3], 0, "taskbar row 1 must have zero MaxWork bleed");
+			assert!(
+				Pixel(5, 49, Ptr, Pitch)[3] < 64,
+				"taskbar corner curve pixel at row 1 must only carry translucent rim, never solid MaxWork black: {:?}",
+				Pixel(5, 49, Ptr, Pitch)
+			);
+
+			Core.D3dCtx.Unmap(&Stage, 0);
+		}
+	}
 }

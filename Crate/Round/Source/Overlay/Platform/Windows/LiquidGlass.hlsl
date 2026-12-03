@@ -30,15 +30,11 @@ float SquircleCornerMask(float2 p, float2 origin, float2 dir, float span) {
 	}
 
 	float2 d = (p - origin) * dir;
-	if (d.x < -1.5 || d.y < -1.5 || d.x > span + 1.5 || d.y > span + 1.5) {
+	if (d.x < 0.0 || d.y < 0.0 || d.x > span + 1.5 || d.y > span + 1.5) {
 		return 0.0;
 	}
 
-	if (d.x <= 0.0 && d.y <= 0.0) {
-		return 1.0;
-	}
-
-	float2 u = saturate(1.0 - max(d, float2(0.0, 0.0)) / span);
+	float2 u = saturate(1.0 - d / span);
 	float2 ue = max(u, float2(1e-5, 1e-5));
 	float f = pow(ue.x, SQUIRCLE_N) + pow(ue.y, SQUIRCLE_N) - 1.0;
 	float2 g = float2(
@@ -140,12 +136,18 @@ float4 PSMain(float4 svPos : SV_Position) : SV_Target {
 		}
 	}
 
+	float RimOp = saturate(RimParams.y);
+	float RimSpan = RimParams.x;
+
 	float maxCoverage = 0.0;
 	float MaxOp = saturate(MaxWork.x);
 	if (MaxOp > 0.001 && ScreenSpan > 0.5) {
 		float WorkLeft = MaxWork.y;
 		float WorkRight = MaxWork.z;
 		float WorkBottom = MaxWork.w;
+		if (RimOp > 0.001 && RimRect.w > 2.0 && RimDetail.z > 0.5 && RimRect.y > H * 0.5) {
+			WorkBottom = min(WorkBottom, RimRect.y);
+		}
 		maxCoverage = max(maxCoverage, SquircleCornerMask(p, float2(WorkLeft, WorkBottom), float2(1.0, -1.0), ScreenSpan));
 		maxCoverage = max(maxCoverage, SquircleCornerMask(p, float2(WorkRight, WorkBottom), float2(-1.0, -1.0), ScreenSpan));
 	}
@@ -154,8 +156,6 @@ float4 PSMain(float4 svPos : SV_Position) : SV_Target {
 	float4 outCol = float4(InkColor * cutoutAlpha, cutoutAlpha);
 
 	// 2. Taskbar 4-Corner Apple G2 Squircle uniform anti-aliased hairline (no glow / dispersion)
-	float RimOp = saturate(RimParams.y);
-	float RimSpan = RimParams.x;
 	if (RimOp > 0.001 && RimSpan > 0.5 && RimRect.z > 2.0 && RimRect.w > 2.0) {
 		float2 rimMin = RimRect.xy;
 		float2 rimSize = RimRect.zw;
