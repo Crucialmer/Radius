@@ -73,7 +73,9 @@ fn Call(Window:&tauri::WebviewWindow<MockRuntime>, Command:&str, Body:Value) -> 
 			cmd:Command.into(),
 			callback:tauri::ipc::CallbackFn(0),
 			error:tauri::ipc::CallbackFn(1),
-			url:"tauri://localhost".parse().expect("a url"),
+			url:if cfg!(any(windows, target_os = "android")) { "http://tauri.localhost" } else { "tauri://localhost" }
+				.parse()
+				.expect("a url"),
 			body:Body.into(),
 			headers:Default::default(),
 			invoke_key:INVOKE_KEY.to_string(),
