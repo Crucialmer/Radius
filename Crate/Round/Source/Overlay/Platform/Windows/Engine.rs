@@ -2269,6 +2269,11 @@ mod tests {
 				"pixel outside squircle corner must be transparent"
 			);
 			assert_eq!(Pixel(64, 5, Ptr, Pitch)[3], 0, "inward strip must have zero glow");
+			assert_eq!(
+				Pixel(64, 1, Ptr, Pitch)[3],
+				0,
+				"second row below top edge must have zero downward rim bleed"
+			);
 			assert_eq!(Pixel(64, 32, Ptr, Pitch)[3], 0, "interior pixel must be transparent");
 
 			// Top (x=32, 64, 96, y=0), bottom (64, 63), left (0, 32), right (127, 32) must all share

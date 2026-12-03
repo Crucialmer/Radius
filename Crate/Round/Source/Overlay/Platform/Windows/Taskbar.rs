@@ -559,8 +559,8 @@ const TASKBAR_SQUIRCLE_SPAN_RATIO:f64 = 1.20;
 
 /// Compute analytic compact continuous-curvature (Squircle) scanline rectangles in
 /// `(OffsetX, OffsetY)..(OffsetX + Width, OffsetY + Height)` matching `LiquidGlass.hlsl`
-/// (`N = 2.35`, `Span = min(1.20 * R, W/2, H/2)`) with conservative inward rounding
-/// so 1-bit GDI pixels stay inside the GPU shader's cross-seam anti-aliased cover.
+/// (`N = 2.35`, `Span = min(1.20 * R, W/2, H/2)`) with pixel-center rounding (`±0.5px`)
+/// so 1-bit GDI scanlines align symmetrically with the GPU shader's boundary-centered cover.
 #[cfg(target_os = "windows")]
 fn BuildAnalyticRoundRectRects(
 	OffsetX:i32,
@@ -596,7 +596,7 @@ fn BuildAnalyticRoundRectRects(
 
 		let SquircleX = SpanF * (1.0 - Ux);
 
-		((SquircleX - 0.15).ceil().max(0.0) as i32).min(MaxInset)
+		(SquircleX.round().max(0.0) as i32).min(MaxInset)
 	};
 
 	let mut Rects:Vec<RECT> = Vec::with_capacity((SpanRows as usize) * 2 + 1);
@@ -1015,8 +1015,8 @@ mod tests {
 					let AnalyticX = SpanF * (1.0 - Ux);
 					let InsetF = f64::from(LeftInset);
 					assert!(
-						InsetF >= AnalyticX - 0.151 && InsetF <= AnalyticX + 0.851,
-						"row y={LocalY} inset={LeftInset} outside conservative squircle range around {AnalyticX:.3}"
+						(InsetF - AnalyticX).abs() <= 0.501,
+						"row y={LocalY} inset={LeftInset} outside pixel-center squircle range around {AnalyticX:.3}"
 					);
 				} else {
 					assert_eq!(LeftInset, 0, "straight body row y={LocalY} must have 0 inset");

@@ -174,24 +174,25 @@ float4 PSMain(float4 svPos : SV_Position) : SV_Target {
 
 			float OuterW = RimParams.z;
 
-			// Cross-seam anti-aliased hairline wrapping the conservative ExtCreateRegion clip seam
-			float outerCov = smoothstep(-0.85, 0.25, depth) * (1.0 - smoothstep(OuterW - 0.35, OuterW + 0.65, depth));
-			float cornerBoost = lerp(1.0, 1.38, curv);
+			// Symmetric boundary-centered anti-aliased hairline wrapping `depth = 0.0` so the
+			// overlay never bleeds downward into row `RimTop + 1` beneath Win11's native top edge.
+			float halfW = 0.5 * min(OuterW, 1.35);
+			float outerCov = smoothstep(-halfW - 0.55, -halfW + 0.35, depth)
+				* (1.0 - smoothstep(halfW - 0.15, halfW + 0.55, depth));
+			float cornerBoost = lerp(1.0, 1.10, curv);
 			float outerAlpha = outerCov * lerp(0.14, 0.28, ThemeMix) * cornerBoost * RimOp;
 			float3 outerRgb = lerp(float3(15.0 / 255.0, 18.0 / 255.0, 26.0 / 255.0), float3(0.0, 0.0, 0.0), ThemeMix);
 			if (outerAlpha > 0.001) {
 				outCol = CompositeOver(outCol, outerRgb, outerAlpha);
 			}
 
-			// Subtle corner-only inner specular continuation so Windows 11's native 1px top border
-			// transitions smoothly into the rounded corners instead of cutting off abruptly at the blend start.
-			// Strictly gated by `curv` (0 on straight edges) and kept within `OuterW + 1.5px` (zero inward glow).
+			// Corner-only inner specular continuation aligned to `depth = 0.5px` (same pixel row as
+			// Windows 11's native 1px top border) so the straight top line flows into the rounded
+			// corners without a 1px downward step.
 			if (curv > 0.001) {
-				float innerStart = OuterW * 0.55;
-				float innerEnd = innerStart + 1.0;
-				float innerCov = smoothstep(innerStart - 0.45, innerStart + 0.35, depth)
-					* (1.0 - smoothstep(innerEnd - 0.35, innerEnd + 0.45, depth));
-				float innerAlpha = innerCov * curv * lerp(0.10, 0.16, ThemeMix) * RimOp;
+				float innerCov = smoothstep(-0.15, 0.35, depth)
+					* (1.0 - smoothstep(0.65, 1.25, depth));
+				float innerAlpha = innerCov * curv * lerp(0.08, 0.14, ThemeMix) * RimOp;
 				float3 innerRgb = lerp(float3(1.0, 1.0, 1.0), float3(0.86, 0.90, 0.96), ThemeMix);
 				if (innerAlpha > 0.001) {
 					outCol = CompositeOver(outCol, innerRgb, innerAlpha);
