@@ -553,13 +553,14 @@ pub fn InitialFrame(ScreenItem:&Screen, Enabled:bool, TaskbarRadius:Radius) -> F
 #[cfg(not(target_os = "windows"))]
 pub fn InitialFrame(_ScreenItem:&Screen, _Enabled:bool, _TaskbarRadius:Radius) -> Frame { Frame::default() }
 
-const SQUIRCLE_N:f64 = 3.28;
+const TASKBAR_SQUIRCLE_N:f64 = 2.35;
 
-const SQUIRCLE_SPAN_RATIO:f64 = 1.528_665;
+const TASKBAR_SQUIRCLE_SPAN_RATIO:f64 = 1.20;
 
-/// Compute analytic Apple G2 continuous-curvature (Squircle) scanline rectangles in
+/// Compute analytic compact continuous-curvature (Squircle) scanline rectangles in
 /// `(OffsetX, OffsetY)..(OffsetX + Width, OffsetY + Height)` matching `LiquidGlass.hlsl`
-/// (`N = 3.28`, `Span = min(1.528665 * R, W/2, H/2)`) within <= 0.5 px at pixel centers.
+/// (`N = 2.35`, `Span = min(1.20 * R, W/2, H/2)`) with conservative inward rounding
+/// so 1-bit GDI pixels stay inside the GPU shader's cross-seam anti-aliased cover.
 #[cfg(target_os = "windows")]
 fn BuildAnalyticRoundRectRects(
 	OffsetX:i32,
@@ -580,7 +581,7 @@ fn BuildAnalyticRoundRectRects(
 		return vec![RECT { left:OffsetX, top:OffsetY, right:OffsetX + Width, bottom:OffsetY + Height }];
 	}
 
-	let SpanF = (f64::from(ClampedR) * SQUIRCLE_SPAN_RATIO)
+	let SpanF = (f64::from(ClampedR) * TASKBAR_SQUIRCLE_SPAN_RATIO)
 		.min(f64::from(Width) * 0.5)
 		.min(f64::from(Height) * 0.5);
 
@@ -591,11 +592,11 @@ fn BuildAnalyticRoundRectRects(
 	let RowInset = |K:i32| -> i32 {
 		let Uy = ((SpanF - (f64::from(K) + 0.5)) / SpanF).clamp(0.0, 1.0);
 
-		let Ux = (1.0 - Uy.powf(SQUIRCLE_N)).max(0.0).powf(1.0 / SQUIRCLE_N);
+		let Ux = (1.0 - Uy.powf(TASKBAR_SQUIRCLE_N)).max(0.0).powf(1.0 / TASKBAR_SQUIRCLE_N);
 
 		let SquircleX = SpanF * (1.0 - Ux);
 
-		((SquircleX - 0.5).ceil().max(0.0) as i32).min(MaxInset)
+		((SquircleX - 0.15).ceil().max(0.0) as i32).min(MaxInset)
 	};
 
 	let mut Rects:Vec<RECT> = Vec::with_capacity((SpanRows as usize) * 2 + 1);
@@ -968,7 +969,12 @@ mod tests {
 		Graphics::Gdi::{COMPLEXREGION, DeleteObject, GetRgnBox, PtInRegion},
 	};
 
-	use super::{BuildAnalyticRoundRectRects, CreateAnalyticRoundRectRgn, SQUIRCLE_N, SQUIRCLE_SPAN_RATIO};
+	use super::{
+		BuildAnalyticRoundRectRects,
+		CreateAnalyticRoundRectRgn,
+		TASKBAR_SQUIRCLE_N,
+		TASKBAR_SQUIRCLE_SPAN_RATIO,
+	};
 
 	fn AssertAnalyticRectsMatchSquircle(OffsetX:i32, OffsetY:i32, Width:i32, Height:i32, Radius:i32) {
 		let Rects = BuildAnalyticRoundRectRects(OffsetX, OffsetY, Width, Height, Radius);
@@ -977,7 +983,7 @@ mod tests {
 		assert_eq!(Rects.last().unwrap().bottom, OffsetY + Height);
 
 		let ClampedR = Radius.clamp(0, (Width / 2).min(Height / 2));
-		let SpanF = (f64::from(ClampedR) * SQUIRCLE_SPAN_RATIO)
+		let SpanF = (f64::from(ClampedR) * TASKBAR_SQUIRCLE_SPAN_RATIO)
 			.min(f64::from(Width) * 0.5)
 			.min(f64::from(Height) * 0.5);
 		let SpanRows = (SpanF.ceil() as i32).min(Height / 2);
@@ -1005,12 +1011,12 @@ mod tests {
 
 				if let Some(KVal) = K {
 					let Uy = ((SpanF - (f64::from(KVal) + 0.5)) / SpanF).clamp(0.0, 1.0);
-					let Ux = (1.0 - Uy.powf(SQUIRCLE_N)).max(0.0).powf(1.0 / SQUIRCLE_N);
+					let Ux = (1.0 - Uy.powf(TASKBAR_SQUIRCLE_N)).max(0.0).powf(1.0 / TASKBAR_SQUIRCLE_N);
 					let AnalyticX = SpanF * (1.0 - Ux);
-					let Diff = (f64::from(LeftInset) - AnalyticX).abs();
+					let InsetF = f64::from(LeftInset);
 					assert!(
-						Diff <= 0.501,
-						"row y={LocalY} inset={LeftInset} diverged from squircle {AnalyticX:.3} by {Diff:.3}"
+						InsetF >= AnalyticX - 0.151 && InsetF <= AnalyticX + 0.851,
+						"row y={LocalY} inset={LeftInset} outside conservative squircle range around {AnalyticX:.3}"
 					);
 				} else {
 					assert_eq!(LeftInset, 0, "straight body row y={LocalY} must have 0 inset");

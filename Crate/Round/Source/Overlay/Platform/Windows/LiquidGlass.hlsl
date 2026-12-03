@@ -14,6 +14,8 @@ cbuffer Params : register(b0) {
 
 static const float SQUIRCLE_N = 3.28;
 static const float INV_SQUIRCLE_N = 1.0 / 3.28;
+static const float TASKBAR_SQUIRCLE_N = 2.35;
+static const float INV_TASKBAR_SQUIRCLE_N = 1.0 / 2.35;
 
 float4 VSMain(uint id : SV_VertexID) : SV_Position {
 	float2 uv = float2((id << 1) & 2, id & 2);
@@ -70,13 +72,13 @@ float4 SquircleBoxSDF(float2 p, float2 center, float2 halfExt, float span) {
 	if (rel.x > 0.0 && rel.y > 0.0) {
 		float2 u = rel / effSpan;
 		float2 ue = max(u, float2(1e-5, 1e-5));
-		float pn = pow(ue.x, SQUIRCLE_N) + pow(ue.y, SQUIRCLE_N);
-		float f = pow(pn, INV_SQUIRCLE_N) - 1.0;
+		float pn = pow(ue.x, TASKBAR_SQUIRCLE_N) + pow(ue.y, TASKBAR_SQUIRCLE_N);
+		float f = pow(pn, INV_TASKBAR_SQUIRCLE_N) - 1.0;
 
-		float scale = pow(max(pn, 1e-6), INV_SQUIRCLE_N - 1.0);
+		float scale = pow(max(pn, 1e-6), INV_TASKBAR_SQUIRCLE_N - 1.0);
 		float2 df = float2(
-			pow(ue.x, SQUIRCLE_N - 1.0),
-			pow(ue.y, SQUIRCLE_N - 1.0)
+			pow(ue.x, TASKBAR_SQUIRCLE_N - 1.0),
+			pow(ue.y, TASKBAR_SQUIRCLE_N - 1.0)
 		) * (scale / effSpan);
 
 		float glen = max(length(df), 1e-4);
@@ -167,16 +169,33 @@ float4 PSMain(float4 svPos : SV_Position) : SV_Target {
 			float4 sdf = SquircleBoxSDF(p, center, halfExt, RimSpan);
 
 			float sd = sdf.x;
+			float curv = sdf.y;
 			float depth = -sd; // positive inside taskbar, 0 right on boundary
 
 			float OuterW = RimParams.z;
 
-			// Uniform matte hairline covering the ExtCreateRegion squircle clip seam evenly on all 4 sides
-			float outerCov = smoothstep(-0.5, 0.5, depth) * (1.0 - smoothstep(OuterW - 0.5, OuterW + 0.5, depth));
-			float outerAlpha = outerCov * lerp(0.14, 0.28, ThemeMix) * RimOp;
+			// Cross-seam anti-aliased hairline wrapping the conservative ExtCreateRegion clip seam
+			float outerCov = smoothstep(-0.85, 0.25, depth) * (1.0 - smoothstep(OuterW - 0.35, OuterW + 0.65, depth));
+			float cornerBoost = lerp(1.0, 1.38, curv);
+			float outerAlpha = outerCov * lerp(0.14, 0.28, ThemeMix) * cornerBoost * RimOp;
 			float3 outerRgb = lerp(float3(15.0 / 255.0, 18.0 / 255.0, 26.0 / 255.0), float3(0.0, 0.0, 0.0), ThemeMix);
 			if (outerAlpha > 0.001) {
 				outCol = CompositeOver(outCol, outerRgb, outerAlpha);
+			}
+
+			// Subtle corner-only inner specular continuation so Windows 11's native 1px top border
+			// transitions smoothly into the rounded corners instead of cutting off abruptly at the blend start.
+			// Strictly gated by `curv` (0 on straight edges) and kept within `OuterW + 1.5px` (zero inward glow).
+			if (curv > 0.001) {
+				float innerStart = OuterW * 0.55;
+				float innerEnd = innerStart + 1.0;
+				float innerCov = smoothstep(innerStart - 0.45, innerStart + 0.35, depth)
+					* (1.0 - smoothstep(innerEnd - 0.35, innerEnd + 0.45, depth));
+				float innerAlpha = innerCov * curv * lerp(0.10, 0.16, ThemeMix) * RimOp;
+				float3 innerRgb = lerp(float3(1.0, 1.0, 1.0), float3(0.86, 0.90, 0.96), ThemeMix);
+				if (innerAlpha > 0.001) {
+					outCol = CompositeOver(outCol, innerRgb, innerAlpha);
+				}
 			}
 		}
 	}

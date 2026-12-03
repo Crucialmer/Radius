@@ -599,25 +599,20 @@ impl MonitorSprings {
 		}
 		self.MaxOpacity.SetTarget(TargetMaxOp);
 
-		if self.RimOpacity.Value <= 0.002 && RimOn {
+		if RimOn {
 			self.RimLeftPx.Snap(Key.Rim.LeftPx as f32);
 			self.RimTopPx.Snap(Key.Rim.TopPx as f32);
 			self.RimWidthPx.Snap(Key.Rim.WidthPx as f32);
 			self.RimHeightPx.Snap(Key.Rim.HeightPx as f32);
-			self.RimRadiusPx.Snap(TargetRimR * 0.65);
+			self.RimRadiusPx.Snap(TargetRimR);
 			self.RimIsHorizontal = Key.Rim.WidthPx >= Key.Rim.HeightPx;
-		} else if RimOn {
-			self.RimLeftPx.SetTarget(Key.Rim.LeftPx as f32);
-			self.RimTopPx.SetTarget(Key.Rim.TopPx as f32);
-			self.RimWidthPx.SetTarget(Key.Rim.WidthPx as f32);
-			self.RimHeightPx.SetTarget(Key.Rim.HeightPx as f32);
-			self.RimIsHorizontal = Key.Rim.WidthPx >= Key.Rim.HeightPx;
+		} else {
+			self.RimRadiusPx.SetTarget(TargetRimR);
 		}
 
 		if ScreenOn || TargetScreenR > 0.0 {
 			self.ScreenRadiusPx.SetTarget(TargetScreenR);
 		}
-		self.RimRadiusPx.SetTarget(TargetRimR);
 		self.RimOpacity.SetTarget(TargetRimOp);
 		self.ThemeMix.SetTarget(TargetTheme);
 	}
@@ -673,7 +668,7 @@ impl MonitorSprings {
 
 		let RimR = self.RimRadiusPx.Value.max(0.0);
 
-		let RimSpan = (RimR * 1.528_665).min(RimW * 0.5).min(RimH * 0.5).max(0.0);
+		let RimSpan = (RimR * 1.20).min(RimW * 0.5).min(RimH * 0.5).max(0.0);
 
 		let Layout = ComputeRimLayout(RimSpan, self.Scale);
 
